@@ -5,7 +5,7 @@ import android.content.*;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
+import android.net.Uri;import android.net.ConnectivityManager;import android.net.Network;
 import android.text.InputType;
 import android.view.*;
 import android.widget.*;
@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
  final ExecutorService io=Executors.newSingleThreadExecutor();
  final List<MusicMeta.Track> queue=new ArrayList<>();
  List<DavClient.Item> rows=new ArrayList<>();
- DavClient dav;HttpUrl current;DavClient.Item pendingDownload;String problem="",log="",query="";
+ DavClient dav;HttpUrl current;CredentialsStore.Saved activeProfile,pendingProfile,currentProfile;boolean usingPending=false,reconnectNeeded=false,credentialUnreadable=false;ConnectivityManager networkManager;ConnectivityManager.NetworkCallback networkCallback;DavClient.Item pendingDownload;String problem="",log="",query="";
  int tab=0;boolean busy=false,dark;int paper,surface,card,ink,muted,accent,blue;
  LinearLayout root,header,body,navigation;TextView status;ProgressBar progress; TextView batchStatus;ProgressBar batchProgress;BatchEngine.Control bulkControl;BatchPlan scanned,retryPlan;Uri retryTree;int batchDone=0,batchTotal=0;long lastProgress=0;
  interface Work<T>{T run() throws Exception;}
@@ -30,8 +30,8 @@ public class MainActivity extends Activity {
   dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
   paper=dark?0xff181b20:0xffeff3f4;card=dark?0xff252a30:0xffffffff;surface=dark?0xff333942:0xffdce6e8;ink=dark?0xfff0f2f4:0xff162930;muted=dark?0xffa8b2bc:0xff576a72;accent=dark?0xff9ad7d4:0xff256f75;blue=dark?0xff255e63:0xff256f75;
   getWindow().setStatusBarColor(paper);getWindow().setNavigationBarColor(paper);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  try{dav=CredentialsStore.load(this);if(dav!=null)current=dav.ROOT;}catch(Exception e){problem="读取连接失败，请重新设置。";}
-  render();if(dav!=null)reload();
+  restoreCredentials();
+  render();registerReconnect();if(dav!=null)reload();
  }
  LinearLayout col(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.VERTICAL);return x;}
  LinearLayout row(){LinearLayout x=new LinearLayout(this);x.setGravity(Gravity.CENTER_VERTICAL);return x;}
@@ -72,11 +72,46 @@ public class MainActivity extends Activity {
   navigation=row();navigation.setPadding(dp(4),dp(4),dp(4),dp(4));navigation.setBackground(bg(card,36));String[] names={"云库","导入","设置"};for(int i=0;i<3;i++){final int n=i;TextView v=pill(names[i],i==tab?blue:card,i==tab?0xfff8ffff:muted,()->switchTab(n));navigation.addView(v,new LinearLayout.LayoutParams(0,dp(48),1));}
   LinearLayout navRow=row();navRow.addView(navigation,new LinearLayout.LayoutParams(0,dp(56),1));TextView plus=pill("+",blue,0xfff8ffff,this::pick);plus.setTextSize(27);LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(56),dp(56));pp.leftMargin=dp(9);navRow.addView(plus,pp);root.addView(navRow,-1,dp(60));setContentView(root);
  }
- void reload(){if(dav==null){switchTab(2);return;}DavClient d=dav;HttpUrl dir=current==null?d.ROOT:current;job("正在读取曲库…",()->d.list(dir),result->{current=dir;rows=result;});}
- void openDirectory(HttpUrl directory){DavClient d=dav;job("正在打开目录…",()->d.list(directory),result->{current=directory;rows=result;query="";});}
+ void restoreCredentials(){
+  try{activeProfile=CredentialsStore.active(this);}catch(Exception e){credentialUnreadable=true;}
+  try{pendingProfile=CredentialsStore.pending(this);}catch(Exception e){credentialUnreadable=true;}
+  currentProfile=activeProfile!=null?activeProfile:pendingProfile;usingPending=activeProfile==null&&pendingProfile!=null;
+  if(currentProfile!=null)try{dav=currentProfile.client();current=dav.ROOT;}catch(Exception e){credentialUnreadable=true;dav=null;}
+  if(credentialUnreadable&&dav==null)problem="原保存密码无法解密；重新输入并保存一次即可。";
+ }
+ void registerReconnect(){
+  try{networkManager=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);if(networkManager==null)return;
+   networkCallback=new ConnectivityManager.NetworkCallback(){
+    @Override public void onAvailable(Network n){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&reconnectNeeded&&dav!=null&&!busy)reload();});}
+    @Override public void onLost(Network n){runOnUiThread(()->{if(dav!=null)reconnectNeeded=true;});}
+   };networkManager.registerDefaultNetworkCallback(networkCallback);
+  }catch(Exception ignored){}
+ }
+ boolean authError(Exception e){return e instanceof DavClient.HttpStatusException&&(((DavClient.HttpStatusException)e).status==401||((DavClient.HttpStatusException)e).status==403);}
+ boolean transientError(Exception e){if(e instanceof DavClient.HttpStatusException){int code=((DavClient.HttpStatusException)e).status;return code==408||code==429||code>=500;}return e instanceof IOException;}
+ static final class Connected{
+  final List<DavClient.Item> list; final Exception failure; final boolean verifiedSaved;
+  Connected(List<DavClient.Item> l,Exception f,boolean s){list=l;failure=f;verifiedSaved=s;}
+ }
+ void reload(){
+  if(dav==null){switchTab(2);return;}DavClient d=dav;HttpUrl dir=current==null?d.ROOT:current;boolean promote=usingPending;CredentialsStore.Saved profile=currentProfile;reconnectNeeded=false;
+  job("正在读取曲库…",()->{
+   try{
+    List<DavClient.Item> result=d.list(dir);boolean saved=true;
+    if(promote&&profile!=null)try{CredentialsStore.saveActive(this,profile);}catch(Exception e){saved=false;}
+    return new Connected(result,null,saved);
+   }catch(Exception e){return new Connected(null,e,false);}
+  },result->{
+   if(result.failure!=null){reconnectNeeded=transientError(result.failure);problem=authError(result.failure)?"服务器拒绝了已保存密码，请在设置中修改；不会自动清除。":"曲库暂时无法连接，已保存的密码仍保留，可刷新重试："+error(result.failure);return;}
+   current=dir;rows=result.list;reconnectNeeded=false;
+   if(promote&&result.verifiedSaved){activeProfile=profile;pendingProfile=null;usingPending=false;credentialUnreadable=false;}
+   else if(promote)problem="连接成功，待验证凭据仍已加密保存；请稍后再次刷新完成确认。";
+  });
+ } void openDirectory(HttpUrl directory){DavClient d=dav;job("正在打开目录…",()->d.list(directory),result->{current=directory;rows=result;query="";});}
  String path(){if(dav==null||current==null)return "";List<String> base=dav.ROOT.pathSegments(),now=current.pathSegments();ArrayList<String> parts=new ArrayList<>();for(int i=base.size()-1;i<now.size();i++)if(!now.get(i).isEmpty())parts.add(now.get(i));return parts.isEmpty()?"音乐库":String.join(" / ",parts);}
  void cloud(){
   if(dav==null){LinearLayout hero=section("你的私人音乐收藏");subtitle(hero,"连接 WebDAV 后，上传的歌曲会按专辑歌手 / 专辑自动整理。鼠音直接读取同一目录。");hero.addView(pill("连接云端",blue,0xffffffff,()->switchTab(2)));addPanel(body,hero);return;}
+  if(usingPending){LinearLayout wait=section("连接尚未验证");subtitle(wait,"密码已在本机加密暂存。网络恢复后会自动重试；也可刷新或进入设置确认。未验证前不执行上传、下载或删除。");wait.addView(pill("重试连接",blue,0xffffffff,this::reload));wait.addView(pill("连接设置",surface,accent,()->switchTab(2)));addPanel(body,wait);return;}
   LinearLayout crumb=section(path());int folders=0,tracks=0;for(DavClient.Item i:rows){if(i.folder)folders++;else tracks++;}subtitle(crumb,folders+" 个目录 · "+tracks+" 首歌曲 · 当前目录");if(current!=null&&!dav.samePath(current,dav.ROOT))crumb.addView(pill("‹ 上一级",surface,accent,()->openDirectory(dav.parent(current))));addPanel(body,crumb);LinearLayout bulk=section("整库下载");subtitle(bulk,"按原文件名的数字编号全局排序，保存全部歌曲及对应歌词、译文和封面，不转码。");bulk.addView(pill("一键下载全部歌曲",blue,0xffffffff,this::scanDownload));if(retryPlan!=null&&!retryPlan.files.isEmpty())bulk.addView(pill("重试未完成 "+retryPlan.files.size()+" 个文件",surface,accent,this::retryDownload));addPanel(body,bulk);
   if(rows.isEmpty()){LinearLayout empty=section("这里还没有音乐");subtitle(empty,"导入本地音乐，由曲间云库创建歌手和专辑目录。");empty.addView(pill("导入歌曲",blue,0xffffffff,this::pick));addPanel(body,empty);return;}
   for(DavClient.Item i:rows){LinearLayout item=panel();LinearLayout r=row();TextView symbol=bold(i.folder?"▤":"♪",23,accent);symbol.setGravity(Gravity.CENTER);symbol.setBackground(bg(surface,15));r.addView(symbol,dp(45),dp(45));LinearLayout meta=col();meta.setPadding(dp(12),0,dp(6),0);TextView name=bold(i.name,15,ink);name.setMaxLines(2);meta.addView(name);meta.addView(text(i.folder?"专辑或歌手目录":"音频文件",12,muted));r.addView(meta,weight());r.addView(text(i.folder?"›":"⋯",22,muted));item.addView(r);item.setOnClickListener(v->{if(!busy){if(i.folder)openDirectory(i.url);else fileMenu(i);}});item.setOnLongClickListener(v->{if(!busy&&!i.folder)fileMenu(i);return true;});addPanel(body,item);}
@@ -86,21 +121,61 @@ public class MainActivity extends Activity {
  }
  EditText field(String hint,String val,int type){EditText v=new EditText(this);v.setTextColor(ink);v.setHintTextColor(muted);v.setTextSize(14);v.setSingleLine(true);v.setInputType(type);v.setHint(hint);v.setText(val);v.setPadding(dp(14),dp(10),dp(14),dp(10));v.setBackground(bg(surface,16));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(49));p.topMargin=dp(9);v.setLayoutParams(p);return v;}
  String draftUrl="",draftUser="";
- void settings(){
-  LinearLayout l=section("WebDAV 云端存储");subtitle(l,"使用与鼠音相同的 Koofr 音乐目录。支持其他 HTTPS WebDAV 服务；不读取或修改书库。");
-  String savedUrl=getSharedPreferences("dav",0).getString("url",DEFAULT_URL);String savedUser=getSharedPreferences("dav",0).getString("user","");
-  EditText url=field("音乐库完整 HTTPS 地址",draftUrl.isEmpty()?savedUrl:draftUrl,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-  EditText user=field("账户 / 邮箱",draftUser.isEmpty()?savedUser:draftUser,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-  EditText password=field("WebDAV 应用专用密码","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-  l.addView(url);l.addView(user);l.addView(password);subtitle(l,"例如 https://app.koofr.net/dav/Koofr/Music/。新增连接时若音乐目录不存在，可创建该目录。");
-  l.addView(pill("连接并保存",blue,0xffffffff,()->{
-   draftUrl=url.getText().toString().trim();draftUser=user.getText().toString().trim();String pw=password.getText().toString();if(draftUser.isEmpty()||pw.isEmpty()){toast("请填写账号和应用专用密码");return;}
-   final DavClient candidate;try{candidate=new DavClient(draftUrl,draftUser,pw);}catch(Exception e){toast(error(e));return;}
-   job("正在测试 WebDAV 连接…",()->{candidate.connect(true);List<DavClient.Item> list=candidate.list(candidate.ROOT);CredentialsStore.save(this,candidate.ROOT.toString(),draftUser,pw);return list;},items->{if(dav==null||!dav.ROOT.equals(candidate.ROOT)){retryPlan=null;retryTree=null;scanned=null;}dav=candidate;current=candidate.ROOT;rows=items;draftUrl="";draftUser="";tab=0;toast("曲库连接成功");});
-  }));if(dav!=null)subtitle(l,"当前目录："+dav.ROOT.toString());addPanel(body,l);
-  LinearLayout about=section("文件规则");subtitle(about,"保留原始音质、扩展名和内嵌标签；识别专辑歌手与专辑并建立目录。找不到标签时使用待分类路径。上传前可修改分类和文件名，不覆盖同名文件。");subtitle(about,"曲间云库 1.0.1 · 一键整库下载");addPanel(body,about);
+ CredentialsStore.Saved reusable(String url,String user){
+  if(activeProfile!=null&&activeProfile.matches(url,user))return activeProfile;
+  if(pendingProfile!=null&&pendingProfile.matches(url,user))return pendingProfile;
+  return null;
  }
- void pick(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("audio/*");intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);try{startActivityForResult(intent,PICK);}catch(Exception e){toast("无法打开文件选择器");}}
+ void clearConnection(){
+  if(!CredentialsStore.hasRecord(this)&&dav==null){toast("没有保存的连接");return;}
+  new AlertDialog.Builder(this).setTitle("清除本机保存的 WebDAV？").setMessage("清除后需重新输入密码；不会删除云端音乐、本地文件或导入队列。").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{
+   job("正在清除保存连接…",()->{CredentialsStore.clear(this);return true;},v->{activeProfile=pendingProfile=currentProfile=null;dav=null;current=null;rows=new ArrayList<>();retryPlan=null;retryTree=null;scanned=null;usingPending=false;reconnectNeeded=false;credentialUnreadable=false;draftUrl="";draftUser="";tab=2;toast("已清除本机连接");});
+  }).show();
+ }
+ void settings(){
+  LinearLayout l=section("WebDAV 云端存储");subtitle(l,"使用与曲间相同的 Koofr 音乐目录。支持其他 HTTPS WebDAV 服务；不读取或修改书库。");
+  android.content.SharedPreferences p=CredentialsStore.prefs(this);
+  String defaultUrl=activeProfile!=null?activeProfile.url:pendingProfile!=null?pendingProfile.url:p.getString("url",p.getString(CredentialsStore.PENDING+"url",DEFAULT_URL));
+  String defaultUser=activeProfile!=null?activeProfile.user:pendingProfile!=null?pendingProfile.user:p.getString("user",p.getString(CredentialsStore.PENDING+"user",""));
+  EditText url=field("音乐库完整 HTTPS 地址",draftUrl.isEmpty()?defaultUrl:draftUrl,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  EditText user=field("账户 / 邮箱",draftUser.isEmpty()?defaultUser:draftUser,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+  TextView hint=text("",13,accent);hint.setPadding(0,dp(7),0,dp(6));
+  EditText password=field("WebDAV 应用专用密码","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  password.setSaveEnabled(false);password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  Runnable updateHint=()->{CredentialsStore.Saved saved=reusable(url.getText().toString().trim(),user.getText().toString().trim());if(saved!=null){password.setHint("留空，使用已保存密码");hint.setText(saved==pendingProfile?"密码已加密暂存，等待验证；留空可重试。":"密码已加密保存；同一地址和账号留空即使用原密码。");}else{password.setHint("请输入应用专用密码");hint.setText(credentialUnreadable?"原密码不可恢复，重新输入一次即可。":"修改地址或账号时必须重新输入密码，旧密码不会发送到不同地址。");}};
+  android.text.TextWatcher watch=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence x,int a,int b,int c){}public void onTextChanged(CharSequence x,int a,int b,int c){updateHint.run();}public void afterTextChanged(android.text.Editable e){}};
+  url.addTextChangedListener(watch);user.addTextChangedListener(watch);l.addView(url);l.addView(user);l.addView(password);l.addView(hint);updateHint.run();
+  subtitle(l,"密码仅保存在本机 Android Keystore 加密存储。新增连接时若音乐目录不存在，可创建该目录；网络失败不会清除原有密码。");
+  l.addView(pill("连接并保存",blue,0xffffffff,()->{
+   draftUrl=url.getText().toString().trim();draftUser=user.getText().toString().trim();String pw=password.getText().toString();CredentialsStore.Saved reuse=reusable(draftUrl,draftUser);
+   if(pw.isEmpty()&&reuse!=null)pw=reuse.password;
+   if(draftUser.isEmpty()||pw.isEmpty()){toast("请填写账号和应用专用密码");return;}
+   String clean=CredentialsStore.canonical(draftUrl);if(clean.isEmpty()){toast("请输入有效 HTTPS 曲库完整地址");return;}
+   final CredentialsStore.Saved submitted=new CredentialsStore.Saved(clean,draftUser,pw);final DavClient candidate;
+   try{candidate=submitted.client();}catch(Exception e){toast(error(e));return;}
+   boolean sameActive=activeProfile!=null&&activeProfile.matches(clean,draftUser)&&activeProfile.password.equals(pw);
+   final boolean stage=!sameActive;password.setText("");
+   job("正在加密保存并测试 WebDAV…",()->{
+    if(stage)CredentialsStore.savePending(this,submitted);
+    try{candidate.connect(true);List<DavClient.Item> list=candidate.list(candidate.ROOT);
+     CredentialsStore.saveActive(this,submitted);return new Connected(list,null,true);
+    }catch(Exception e){return new Connected(null,e,false);}
+   },result->{
+    if(result.failure!=null){
+     if(stage)pendingProfile=submitted;
+     if(activeProfile==null&&!authError(result.failure)){dav=candidate;current=candidate.ROOT;currentProfile=submitted;usingPending=true;rows=new ArrayList<>();reconnectNeeded=transientError(result.failure);}
+     else if(activeProfile!=null&&sameActive)reconnectNeeded=transientError(result.failure);
+     problem=(authError(result.failure)?"服务器拒绝密码，请改正。":error(result.failure)+"；可稍后重试。")+(stage?" 本机已加密暂存这次提交；原已验证连接未被替换。":" 已保存密码未清除。");
+     return;
+    }
+    if(dav==null||!dav.ROOT.equals(candidate.ROOT)){retryPlan=null;retryTree=null;scanned=null;}
+    activeProfile=currentProfile=submitted;pendingProfile=null;usingPending=false;credentialUnreadable=false;reconnectNeeded=false;dav=candidate;current=candidate.ROOT;rows=result.list;draftUrl="";draftUser="";tab=0;toast("曲库连接成功，密码已加密保存");
+   });
+  }));
+  if(CredentialsStore.hasRecord(this)||dav!=null)l.addView(pill("清除本机保存的连接",surface,muted,this::clearConnection));
+  if(dav!=null)subtitle(l,"当前目录："+dav.ROOT.toString()+(usingPending?"（待验证）":""));addPanel(body,l);
+  LinearLayout about=section("文件规则");subtitle(about,"保留原始音质、扩展名和内嵌标签；识别专辑歌手与专辑并建立目录。找不到标签时使用待分类路径。上传前可修改分类和文件名，不覆盖同名文件。");subtitle(about,"曲间云库 1.0.2 · 一键整库下载");addPanel(body,about);
+ } void pick(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("audio/*");intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);try{startActivityForResult(intent,PICK);}catch(Exception e){toast("无法打开文件选择器");}}
  @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(result!=RESULT_OK||data==null){if(code==DOWNLOAD_TREE)scanned=null;return;}
   if(code==DOWNLOAD_TREE){Uri tree=data.getData();BatchPlan plan=scanned;scanned=null;if(tree==null||plan==null||dav==null)return;try{int flags=data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);getContentResolver().takePersistableUriPermission(tree,flags);}catch(Exception ignored){}confirmDestination(plan,tree);return;}
   if(code==PICK){ArrayList<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());if(uris.isEmpty())return;tab=1;for(Uri u:uris){try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
@@ -118,7 +193,7 @@ public class MainActivity extends Activity {
  }
  void finishBulk(BatchEngine.Control ctl){if(ctl!=bulkControl)return;busy=false;bulkControl=null;log="";batchDone=batchTotal=0;}
  void scanDownload(){
-  if(dav==null){toast("请先连接云端");switchTab(2);return;}if(busy)return;
+  if(dav==null||usingPending){toast("请先验证云端连接");switchTab(2);return;}if(busy)return;
   final DavClient client=dav;final BatchEngine.Control ctl=new BatchEngine.Control();bulkControl=ctl;busy=true;log="正在扫描当前连接的整个音乐库…";problem="";batchDone=batchTotal=0;lastProgress=0;render();
   io.execute(()->{
    try{BatchPlan plan=client.scanAll(ctl,(dirs,songs,files)->runOnUiThread(()->batchUpdate(ctl,"扫描曲库中：已检查 "+dirs+" 个目录，找到 "+songs+" 首歌曲",0,0)));
@@ -169,7 +244,7 @@ public class MainActivity extends Activity {
   AlertDialog dlg=new AlertDialog.Builder(this).setTitle("编辑云端分类").setView(layout).setMessage("仅修改云端路径，原始音频及其内嵌标签不变。").setNegativeButton("取消",null).setPositiveButton("保存",null).create();dlg.setOnShowListener(w->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String a=artist.getText().toString().trim(),b=album.getText().toString().trim(),n=name.getText().toString().trim();if(!MusicMeta.validSegment(a)||!MusicMeta.validSegment(b)||!MusicMeta.audio(n)||!MusicMeta.extension(n).equalsIgnoreCase(t.ext)||!MusicMeta.safeFile(n).equalsIgnoreCase(n)){toast("请输入有效目录和原扩展名的文件名");return;}t.artist=a;t.album=b;t.filename=n;t.status="待上传";dlg.dismiss();render();}));dlg.show();
  }
  void confirmUpload(){
-  if(dav==null){toast("请先连接 WebDAV");switchTab(2);return;}
+  if(dav==null||usingPending){toast("请先验证 WebDAV 连接");switchTab(2);return;}
   ArrayList<MusicMeta.Track> remaining=new ArrayList<>();for(MusicMeta.Track t:queue)if(!t.status.equals("已上传"))remaining.add(t);
   if(remaining.isEmpty()){toast("没有待上传的歌曲");return;}
   new AlertDialog.Builder(this).setTitle("上传 "+remaining.size()+" 首歌曲？").setMessage("将按预览的歌手 / 专辑分类上传至当前连接的音乐库，自动创建缺失目录，不覆盖已有同名文件。").setNegativeButton("取消",null).setPositiveButton("上传",(d,w)->upload(remaining)).show();
@@ -190,5 +265,5 @@ public class MainActivity extends Activity {
  },result->{if(result.rows!=null){current=client.ROOT;rows=result.rows;}String msg="成功 "+result.good+" 首 · 失败 "+result.failed+" 首";if(result.failed>0)problem=msg+"，失败项可编辑后重试。";toast(msg);});}
  static class UploadResult{final int good,failed;final List<DavClient.Item> rows;UploadResult(int g,int f,List<DavClient.Item> r){good=g;failed=f;rows=r;}}
  @Override public void onBackPressed(){if(busy){if(bulkControl!=null)new AlertDialog.Builder(this).setTitle("取消下载任务？").setMessage("已完成文件会保留，未完成文件可重试。").setNegativeButton("继续下载",null).setPositiveButton("取消任务",(d,w)->cancelBulk()).show();else toast("操作进行中，请稍候");return;}if(tab!=0){switchTab(0);return;}if(dav!=null&&current!=null&&!dav.samePath(current,dav.ROOT)){openDirectory(dav.parent(current));return;}super.onBackPressed();}
- @Override protected void onDestroy(){if(bulkControl!=null)bulkControl.cancel();io.shutdown();super.onDestroy();}
+ @Override protected void onDestroy(){if(bulkControl!=null)bulkControl.cancel();if(networkManager!=null&&networkCallback!=null)try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}io.shutdown();super.onDestroy();}
 }

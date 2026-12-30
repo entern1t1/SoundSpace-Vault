@@ -9,12 +9,13 @@ using System.Windows.Media;
 using System.Windows.Markup;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Net.NetworkInformation;
 using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 namespace MusicVault{
  public sealed class AppUI {
-  Window w; Dav dav; Account account; Uri current; int page; bool busy;
+  Window w; Dav dav; Account account,pendingAccount,currentAccount; Uri current; int page; bool busy,pendingConnection,reconnectNeeded;
   readonly List<Track> tracks=new List<Track>(); List<RemoteItem> remote=new List<RemoteItem>();
   static SolidColorBrush Brush(string hex){return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);}
   T Get<T>(string name) where T:class {return (T)w.FindName(name);}
@@ -27,15 +28,24 @@ namespace MusicVault{
    using(var x=typeof(AppUI).Assembly.GetManifestResourceStream("Main.xaml"))w=(Window)XamlReader.Load(x);
    Button("NavCloud",()=>Page(0));Button("NavImport",()=>Page(1));Button("NavSettings",()=>Page(2));
    Button("Up",()=>{if(dav!=null)Load(dav.Parent(current));});Button("Refresh",()=>{if(dav!=null)Load(current);else Page(2);});
-   Button("Connect",Connect);Button("PickFiles",PickFiles);Button("PickFolder",PickFolder);Button("EditTrack",Edit);Button("AttachExtras",AttachExtras);Button("ExtrasOnly",ExtrasOnly);
+   Button("Connect",Connect);Button("ClearConnection",ClearConnection);Button("PickFiles",PickFiles);Button("PickFolder",PickFolder);Button("EditTrack",Edit);Button("AttachExtras",AttachExtras);Button("ExtrasOnly",ExtrasOnly);
    Button("RemoveTrack",()=>{var t=Queue.SelectedItem as Track;if(t!=null){tracks.Remove(t);UpdateQueue();}});
    Button("Upload",Upload);Button("Download",Download);Button("Delete",Delete);Button("Organize",Organize);
    Cloud.MouseDoubleClick+=(s,e)=>{if(!busy){var r=Cloud.SelectedItem as RemoteItem;if(r!=null&&r.Folder)Load(r.Url);}};
    Get<TextBox>("Search").TextChanged+=(s,e)=>UpdateCloud();
    w.Closing+=(s,e)=>{if(busy){e.Cancel=true;SetStatus("操作进行中，请稍候。");}};
-   w.Closed+=(s,e)=>{if(dav!=null)dav.Dispose();};
-   if(!smoke){try{account=Account.Load();if(account!=null){Get<TextBox>("Url").Text=account.Url;Get<TextBox>("User").Text=account.User;dav=new Dav(account.Url,account.User,account.Password);current=dav.Root;}}catch(Exception){SetStatus("读取保存的连接失败，请重新设置。");}}
-   if(smoke)tracks.Add(new Track{Title="示例曲目",Artist="示例歌手",Album="示例专辑",Length=12345678,FileName="示例曲目.flac",Status="待上传",EmbeddedCover=true,EmbeddedLyrics=true});Page(smoke?1:(dav!=null?0:2));
+   w.Closed+=(s,e)=>{NetworkChange.NetworkAvailabilityChanged-=NetworkAvailable;if(dav!=null)dav.Dispose();};
+   if(!smoke){
+    bool unavailable=false;
+    try{account=Account.Load();}catch(Exception){unavailable=true;}
+    try{pendingAccount=Account.LoadPending();}catch(Exception){unavailable=true;}
+    currentAccount=account??pendingAccount;pendingConnection=account==null&&pendingAccount!=null;
+    if(currentAccount!=null)try{Get<TextBox>("Url").Text=currentAccount.Url;Get<TextBox>("User").Text=currentAccount.User;dav=new Dav(currentAccount.Url,currentAccount.User,currentAccount.Password);current=dav.Root;}catch(Exception){unavailable=true;}
+    else if(unavailable){var id=Account.Identity();if(id!=null){Get<TextBox>("Url").Text=id.Url??"";Get<TextBox>("User").Text=id.User??"";}}
+    if(unavailable&&dav==null)SetStatus("原保存密码无法解密；重新输入并保存一次即可。");
+    NetworkChange.NetworkAvailabilityChanged+=NetworkAvailable;
+   }
+   Get<TextBox>("Url").TextChanged+=(s,e)=>CredentialHint();Get<TextBox>("User").TextChanged+=(s,e)=>CredentialHint();CredentialHint();   if(smoke)tracks.Add(new Track{Title="示例曲目",Artist="示例歌手",Album="示例专辑",Length=12345678,FileName="示例曲目.flac",Status="待上传",EmbeddedCover=true,EmbeddedLyrics=true});Page(smoke?1:(dav!=null?0:2));
    if(!smoke&&dav!=null)w.Loaded+=(s,e)=>Load(current);
   }
   public Window Window{get{return w;}}
@@ -43,24 +53,54 @@ namespace MusicVault{
    Txt("Heading").Text=new[]{"云端曲库","导入队列","连接设置"}[p];Txt("Subheading").Text=new[]{"专辑、歌手与原始音频文件","先预览分类，再批量上传","与鼠音使用同一个 WebDAV 目录"}[p];
    string[] ids={"NavCloud","NavImport","NavSettings"};for(int i=0;i<3;i++)Get<Button>(ids[i]).Background=Brush(i==p?"#27686B":"#354047");UpdateCloud();UpdateQueue();}
   void UpdateCloud(){string search=Get<TextBox>("Search").Text.Trim();Cloud.ItemsSource=remote.Where(x=>String.IsNullOrEmpty(search)||x.Name.IndexOf(search,StringComparison.CurrentCultureIgnoreCase)>=0).ToList();
-   string label="未连接 · 请先在连接设置里添加账户";if(dav!=null&&current!=null){var parts=Dav.Parts(current).Skip(Dav.Parts(dav.Root).Length).ToArray();label=(parts.Length==0?"音乐库":String.Join(" / ",parts))+"  ·  "+remote.Count(x=>x.Folder)+" 个目录 · "+remote.Count(x=>!x.Folder&&Meta.Audio(x.Name))+" 首歌曲";}
+   string label="未连接 · 请先在连接设置里添加账户";if(pendingConnection){label="连接尚未验证 · 密码已 DPAPI 加密保存，刷新重试";}else if(dav!=null&&current!=null){var parts=Dav.Parts(current).Skip(Dav.Parts(dav.Root).Length).ToArray();label=(parts.Length==0?"音乐库":String.Join(" / ",parts))+"  ·  "+remote.Count(x=>x.Folder)+" 个目录 · "+remote.Count(x=>!x.Folder&&Meta.Audio(x.Name))+" 首歌曲";}
    Txt("Breadcrumb").Text=label;
   }
   void UpdateQueue(){Queue.ItemsSource=null;Queue.ItemsSource=tracks;Txt("ImportCount").Text=tracks.Count+" 首歌曲 · "+tracks.Count(x=>x.Status!="已上传")+" 首待处理";}
-  void Busy(bool on){busy=on;Get<ProgressBar>("Progress").Visibility=on?Visibility.Visible:Visibility.Collapsed;foreach(string n in new[]{"NavCloud","NavImport","NavSettings","Up","Refresh","Connect","PickFiles","PickFolder","EditTrack","AttachExtras","ExtrasOnly","RemoveTrack","Upload","Organize","Download","Delete"})Get<Button>(n).IsEnabled=!on;}
+  void Busy(bool on){busy=on;Get<ProgressBar>("Progress").Visibility=on?Visibility.Visible:Visibility.Collapsed;foreach(string n in new[]{"NavCloud","NavImport","NavSettings","Up","Refresh","Connect","ClearConnection","PickFiles","PickFolder","EditTrack","AttachExtras","ExtrasOnly","RemoveTrack","Upload","Organize","Download","Delete"})Get<Button>(n).IsEnabled=!on;}
   async void Job<T>(string message,Func<T> action,Action<T> done){
    if(busy)return;Busy(true);SetStatus(message);
    try{T r=await Task.Run(action);Busy(false);done(r);}catch(Exception e){Busy(false);SetStatus("操作失败："+Error(e));}UpdateCloud();UpdateQueue();
   }
   static string Error(Exception e){if(e is DavError||e is IOException||e is ArgumentException)return e.Message;if(e is System.Net.Http.HttpRequestException)return "网络连接失败，请检查服务器或网络。";if(e is TaskCanceledException)return "网络请求超时。";return "操作失败："+e.GetType().Name;}
+  Account Reusable(string url,string user){if(account!=null&&account.Matches(url,user))return account;if(pendingAccount!=null&&pendingAccount.Matches(url,user))return pendingAccount;return null;}
+  void CredentialHint(){var saved=Reusable(Get<TextBox>("Url").Text.Trim(),Get<TextBox>("User").Text.Trim());Txt("CredentialHint").Text=saved==null?"新地址或账号必须输入密码；旧密码不会发送到不同地址。":saved==pendingAccount?"密码已 DPAPI 加密暂存，待验证；留空可重试。":"密码已 DPAPI 加密保存，同地址和账号留空即复用，不需再次输入。";}
+  void NetworkAvailable(object sender,NetworkAvailabilityEventArgs e){if(e.IsAvailable)w.Dispatcher.BeginInvoke(new Action(()=>{if(reconnectNeeded&&!busy&&dav!=null&&current!=null)Load(current);}));}
+  bool AuthError(Exception e){var d=e as DavError;return d!=null&&(d.Code==401||d.Code==403);}
+  bool Transient(Exception e){var d=e as DavError;if(d!=null)return d.Code==408||d.Code==429||d.Code>=500;return e is IOException||e is System.Net.Http.HttpRequestException||e is TaskCanceledException;}
+  sealed class Connected {public List<RemoteItem> Rows;public Exception Failure;public bool Saved;}
+  void ClearConnection(){
+   if(!Account.HasSaved()&&dav==null){SetStatus("没有保存的连接。");return;}
+   if(MessageBox.Show(w,"清除当前 Windows 账户中保存的 WebDAV 登录信息？不会删除云端音乐或本地文件。","清除本机连接",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+   Job("正在清除本机连接…",()=>{Account.Clear();return true;},x=>{if(dav!=null)dav.Dispose();dav=null;account=pendingAccount=currentAccount=null;current=null;pendingConnection=reconnectNeeded=false;remote.Clear();Get<TextBox>("Url").Text="https://app.koofr.net/dav/Koofr/Music/";Get<TextBox>("User").Clear();Get<PasswordBox>("Password").Clear();CredentialHint();Page(2);SetStatus("本机保存的连接已清除。");});
+  }
   void Connect(){
-   string url=Get<TextBox>("Url").Text.Trim(),user=Get<TextBox>("User").Text.Trim(),pass=Get<PasswordBox>("Password").Password; if(String.IsNullOrWhiteSpace(pass)&&account!=null&&account.User==user&&account.Url.TrimEnd('/')==url.TrimEnd('/'))pass=account.Password;
+   string url=Get<TextBox>("Url").Text.Trim(),user=Get<TextBox>("User").Text.Trim(),pass=Get<PasswordBox>("Password").Password;Account reuse=Reusable(url,user);if(String.IsNullOrEmpty(pass)&&reuse!=null)pass=reuse.Password;
    if(user==""||pass==""){SetStatus("请输入账号和应用专用密码。");return;}Dav candidate;
    try{candidate=new Dav(url,user,pass);}catch(Exception ex){SetStatus(Error(ex));return;}
-   Account newAccount=new Account{Url=candidate.Root.AbsoluteUri,User=user,Password=pass};Job("正在连接 WebDAV…",()=>{try{candidate.Connect(true);var list=candidate.List(candidate.Root);newAccount.Save();return list;}catch{candidate.Dispose();throw;}},list=>{if(dav!=null)dav.Dispose();dav=candidate;account=newAccount;current=dav.Root;remote=list;Get<PasswordBox>("Password").Clear();Page(0);SetStatus("WebDAV 已连接，可以导入音乐。");});
+   Account submitted=new Account{Url=candidate.Root.AbsoluteUri,User=user,Password=pass};bool sameActive=account!=null&&account.Matches(url,user)&&account.Password==pass;bool stage=!sameActive;
+   Get<PasswordBox>("Password").Clear();
+   Job("正在加密保存并验证 WebDAV…",()=>{
+    try{if(stage)submitted.SavePending();}catch{candidate.Dispose();throw;}
+    try{candidate.Connect(true);var list=candidate.List(candidate.Root);submitted.Save();return new Connected{Rows=list,Saved=true};}catch(Exception ex){return new Connected{Failure=ex};}
+   },result=>{
+    if(result.Failure!=null){
+     if(stage)pendingAccount=submitted;
+     if(account==null&&!AuthError(result.Failure)){if(dav!=null)dav.Dispose();dav=candidate;currentAccount=submitted;current=dav.Root;pendingConnection=true;remote.Clear();reconnectNeeded=Transient(result.Failure);}
+     else{candidate.Dispose();if(sameActive)reconnectNeeded=Transient(result.Failure);}
+     CredentialHint();SetStatus((AuthError(result.Failure)?"服务器拒绝密码，请改正。":"连接暂不可用："+Error(result.Failure)+"。")+(stage?" 这次提交已加密暂存；旧已验证连接未被替换。":" 已保存的密码未清除。"));return;
+    }
+    if(dav!=null)dav.Dispose();dav=candidate;account=currentAccount=submitted;pendingAccount=null;current=dav.Root;remote=result.Rows;pendingConnection=reconnectNeeded=false;CredentialHint();Page(0);SetStatus("WebDAV 已连接，密码已加密保存。");
+   });
   }
-  void Load(Uri folder){if(dav==null||folder==null)return;Dav d=dav;Job("正在读取云端目录…",()=>d.List(folder),list=>{current=folder;remote=list;Get<TextBox>("Search").Clear();SetStatus("已刷新当前目录。");});}
-  void PickFiles(){var dialog=new OpenFileDialog{Multiselect=true,Title="选取本地歌曲",Filter="音频文件|*.flac;*.mp3;*.m4a;*.wav;*.ogg;*.opus;*.aac;*.ape;*.wma;*.alac;*.aiff;*.wv;*.dsf;*.dff;*.mka|所有文件|*.*"};if(dialog.ShowDialog(w)==true)Scan(dialog.FileNames,null);}
+  void Load(Uri folder){
+   if(dav==null||folder==null)return;Dav d=dav;bool promote=pendingConnection;Account profile=currentAccount;reconnectNeeded=false;
+   Job("正在读取云端目录…",()=>{try{var rows=d.List(folder);bool saved=true;if(promote&&profile!=null)try{profile.Save();}catch(Exception){saved=false;}return new Connected{Rows=rows,Saved=saved};}catch(Exception ex){return new Connected{Failure=ex};}},result=>{
+    if(result.Failure!=null){reconnectNeeded=Transient(result.Failure);SetStatus(AuthError(result.Failure)?"已保存密码被服务器拒绝，请在连接设置中修改。":"连接暂不可用，密码仍已保存，可刷新重试："+Error(result.Failure));return;}
+    current=folder;remote=result.Rows;if(promote&&result.Saved){account=profile;pendingAccount=null;pendingConnection=false;CredentialHint();}
+    Get<TextBox>("Search").Clear();SetStatus(promote&&!result.Saved?"连接成功，待验证密码仍已加密保存；再次刷新确认。":"已刷新当前目录。");
+   });
+  }  void PickFiles(){var dialog=new OpenFileDialog{Multiselect=true,Title="选取本地歌曲",Filter="音频文件|*.flac;*.mp3;*.m4a;*.wav;*.ogg;*.opus;*.aac;*.ape;*.wma;*.alac;*.aiff;*.wv;*.dsf;*.dff;*.mka|所有文件|*.*"};if(dialog.ShowDialog(w)==true)Scan(dialog.FileNames,null);}
   void PickFolder(){using(var dialog=new Forms.FolderBrowserDialog{Description="选择歌曲文件夹（包括子目录）",ShowNewFolderButton=false}){if(dialog.ShowDialog()==Forms.DialogResult.OK)Scan(null,dialog.SelectedPath);}}
   static IEnumerable<string> Walk(string root){var stack=new Stack<string>();stack.Push(root);while(stack.Count>0){string dir=stack.Pop();string[] files=new string[0],subs=new string[0];try{files=Directory.GetFiles(dir);subs=Directory.GetDirectories(dir);}catch(IOException){}catch(UnauthorizedAccessException){}foreach(var f in files)if(Meta.Audio(f))yield return f;foreach(var sub in subs){try{if((File.GetAttributes(sub)&FileAttributes.ReparsePoint)==0)stack.Push(sub);}catch(Exception){}}}}
   class ScanResult{public List<Track> Tracks=new List<Track>();public int Skipped;}
@@ -81,13 +121,13 @@ namespace MusicVault{
    field("选择本地歌词",true);field("选择本地封面",false);var save=new Button{Content="保存关联",Padding=new Thickness(10),Margin=new Thickness(0,16,0,0),Background=Brush("#27686B"),Foreground=Brush("#FFFFFF")};panel.Children.Add(save);editor.Content=panel;save.Click+=(a,b)=>{t.LyricPath=lyric;t.CoverPath=cover;t.Status="待上传";editor.DialogResult=true;};editor.ShowDialog();UpdateQueue();
   }
 
-  void ExtrasOnly(){var t=Queue.SelectedItem as Track;if(t==null||dav==null){SetStatus("请连接云库并选择歌曲。");return;}if(t.LyricPath==null&&t.TranslatedLyricPath==null&&t.CoverPath==null){SetStatus("请先关联歌词或封面。");return;}
+  void ExtrasOnly(){var t=Queue.SelectedItem as Track;if(t==null||dav==null||pendingConnection){SetStatus("请验证云库连接并选择歌曲。");return;}if(t.LyricPath==null&&t.TranslatedLyricPath==null&&t.CoverPath==null){SetStatus("请先关联歌词或封面。");return;}
    if(MessageBox.Show(w,"为云端同目录同名歌曲补传歌词和封面？不会覆盖歌曲或既有附件。若之前上传到其他分类，请先调整分类匹配旧路径。","补传附件",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
    Dav d=dav;Uri view=current;Job("正在补传附件…",()=>{Uri target=d.Child(d.Child(d.Root,t.Artist,true),t.Album,true);if(!d.List(target).Any(x=>!x.Folder&&String.Equals(x.Name,t.FileName,StringComparison.OrdinalIgnoreCase)))throw new IOException("该分类没有同名歌曲，请确认分类。");foreach(string path in new[]{t.LyricPath,t.TranslatedLyricPath,t.CoverPath})if(path!=null)d.UploadFile(target,path,Extras.SideName(t,path),new FileInfo(path).Length,true);t.AudioUploaded=true;return d.List(view);},rows=>{remote=rows;t.Status="已上传";SetStatus("附件已补传；已有同名附件保持不变。");});
   }
   class UploadResult{public int Good,Failed;public List<RemoteItem> Rows;}
   void Upload(){
-   if(dav==null){SetStatus("先连接云端曲库。");Page(2);return;}var pending=tracks.Where(t=>t.Status!="已上传").ToList();if(pending.Count==0){SetStatus("没有待上传的歌曲。");return;}
+   if(dav==null||pendingConnection){SetStatus("请先验证云端曲库连接。");Page(2);return;}var pending=tracks.Where(t=>t.Status!="已上传").ToList();if(pending.Count==0){SetStatus("没有待上传的歌曲。");return;}
    if(MessageBox.Show(w,"将 "+pending.Count+" 首歌曲按专辑歌手 / 专辑上传到 "+dav.Root.AbsoluteUri+"，并同步关联的歌词和封面。FLAC 可把本地歌词、JPG/PNG 封面写入上传副本，不重新编码、不修改本地原文件。不覆盖同名文件。继续吗？","确认上传",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
    Dav d=dav;Uri view=current;Job("正在上传 "+pending.Count+" 首歌曲…",()=>{
     var result=new UploadResult();var cache=new Dictionary<string,Uri>(StringComparer.OrdinalIgnoreCase);

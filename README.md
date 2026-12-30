@@ -2,9 +2,15 @@
 
 整理自己收藏的音乐，手机和电脑都能把本地音频上传到 WebDAV，再用曲间或其他支持 WebDAV 的播放器读取同一目录。
 
-- [Android 1.0.1](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.1-android)
-- [Windows 1.0.3](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.3-windows)
+- [Android 1.0.2](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.2-android)
+- [Windows 1.0.4](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.4-windows)
 - Android 8.0+ / Windows x64（.NET Framework 4.x 和 WPF）
+
+## 记住 WebDAV 登录
+
+新版在本机加密保存凭据，Android 使用 Keystore，Windows 使用 DPAPI。相同地址和账号时密码留空继续使用；变更地址或账号须重新输入。断网或验证失败保留上一份已确认的连接，初次离线提交的配置作为待验证记录保留，不会显示已连接。仅手动清除登录会删除凭据，原曲库不动。
+
+<img src="docs/v102-credential-saved.png" width="280" alt="Android 登录已保存（模拟测试）" />
 
 ## 界面
 

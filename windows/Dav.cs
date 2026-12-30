@@ -79,8 +79,34 @@ namespace MusicVault {
  public sealed class DavError:IOException{public int Code;public DavError(int c):base("WebDAV HTTP "+c){Code=c;}}
  public sealed class Account {
   public string Url,User,Password;
-  static string FilePath {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MusicVault","connection.xml");}}
-  public static Account Load(){if(!File.Exists(FilePath))return null;var e=XElement.Load(FilePath);var cipher=Convert.FromBase64String((string)e.Element("password"));return new Account{Url=(string)e.Element("url"),User=(string)e.Element("user"),Password=Encoding.UTF8.GetString(ProtectedData.Unprotect(cipher,null,DataProtectionScope.CurrentUser))};}
-  public void Save(){string path=FilePath;Directory.CreateDirectory(Path.GetDirectoryName(path));byte[] b=ProtectedData.Protect(Encoding.UTF8.GetBytes(Password),null,DataProtectionScope.CurrentUser);new XElement("connection",new XElement("url",Url),new XElement("user",User),new XElement("password",Convert.ToBase64String(b))).Save(path);}
+  static string ProfileDirectory {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MusicVault");}}
+  static string FilePath(string dir,bool pending){return Path.Combine(dir,pending?"connection.pending.xml":"connection.xml");}
+  static XElement ReadXml(string path){
+   using(var r=XmlReader.Create(path,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=100000}))return XElement.Load(r);
+  }
+  public bool Matches(string url,string user){try{return String.Equals(User,user,StringComparison.Ordinal)&&String.Equals(Dav.RootUri(Url).AbsoluteUri,Dav.RootUri(url).AbsoluteUri,StringComparison.Ordinal);}catch(Exception){return false;}}
+  public static Account LoadAt(string dir,bool pending){
+   string path=FilePath(dir,pending);if(!File.Exists(path))return null;var e=ReadXml(path);var cipher=Convert.FromBase64String((string)e.Element("password"));
+   var a=new Account{Url=(string)e.Element("url"),User=(string)e.Element("user"),Password=Encoding.UTF8.GetString(ProtectedData.Unprotect(cipher,null,DataProtectionScope.CurrentUser))};
+   if(String.IsNullOrEmpty(a.Url)||String.IsNullOrEmpty(a.User)||String.IsNullOrEmpty(a.Password))throw new IOException("原保存凭据不完整，请重新输入密码一次。");return a;
+  }
+  public static Account Load(){return LoadAt(ProfileDirectory,false);}
+  public static Account LoadPending(){return LoadAt(ProfileDirectory,true);}
+  public static Account Identity(){foreach(bool pending in new[]{false,true})try{string p=FilePath(ProfileDirectory,pending);if(File.Exists(p)){var e=ReadXml(p);return new Account{Url=(string)e.Element("url"),User=(string)e.Element("user")};}}catch(Exception){}return null;}
+  public static bool HasSaved(){return File.Exists(FilePath(ProfileDirectory,false))||File.Exists(FilePath(ProfileDirectory,true));}
+  public void SaveAt(string dir,bool pending){
+   if(String.IsNullOrEmpty(User)||String.IsNullOrEmpty(Password))throw new ArgumentException("连接信息不完整。");
+   string canonical=Dav.RootUri(Url).AbsoluteUri,path=FilePath(dir,pending),temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";Directory.CreateDirectory(dir);
+   byte[] b=ProtectedData.Protect(Encoding.UTF8.GetBytes(Password),null,DataProtectionScope.CurrentUser);
+   try{
+    using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){new XElement("connection",new XElement("url",canonical),new XElement("user",User),new XElement("password",Convert.ToBase64String(b))).Save(output);output.Flush(true);}
+    if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+   }finally{if(File.Exists(temp))File.Delete(temp);}
+   if(!pending){try{string staged=FilePath(dir,true);if(File.Exists(staged))File.Delete(staged);}catch(IOException){}catch(UnauthorizedAccessException){}}
+  }
+  public void Save(){SaveAt(ProfileDirectory,false);}
+  public void SavePending(){SaveAt(ProfileDirectory,true);}
+  public static void ClearAt(string dir){foreach(bool pending in new[]{false,true}){string p=FilePath(dir,pending);if(File.Exists(p))File.Delete(p);}}
+  public static void Clear(){ClearAt(ProfileDirectory);}
  }
 }

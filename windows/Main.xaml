@@ -11,7 +11,7 @@
  <Border Background="#232B30" CornerRadius="25" Padding="15"><DockPanel>
   <StackPanel DockPanel.Dock="Top"><TextBlock Text="◉  MUSIC VAULT" Foreground="#8BD3CB" FontSize="12" FontWeight="SemiBold"/><TextBlock Text="曲间云库" FontSize="26" FontWeight="Bold" Margin="0,8,0,28"/>
    <Button x:Name="NavCloud" Content="云端曲库" Margin="0,0,0,9" Background="#27686B"/><Button x:Name="NavImport" Content="导入队列" Margin="0,0,0,9"/><Button x:Name="NavSettings" Content="连接设置" Margin="0,0,0,9"/>
-  </StackPanel><StackPanel DockPanel.Dock="Bottom"><TextBlock Text="私人音乐收藏" Foreground="#A5B2B6" TextWrapping="Wrap"/><TextBlock Text="WINDOWS · 1.0.3" Foreground="#71878B" FontSize="11" Margin="0,8,0,0"/></StackPanel><Grid/>
+  </StackPanel><StackPanel DockPanel.Dock="Bottom"><TextBlock Text="私人音乐收藏" Foreground="#A5B2B6" TextWrapping="Wrap"/><TextBlock Text="WINDOWS · 1.0.4" Foreground="#71878B" FontSize="11" Margin="0,8,0,0"/></StackPanel><Grid/>
  </DockPanel></Border>
  <Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Margin="6,3,0,15"><TextBlock x:Name="Heading" Text="云端曲库" FontWeight="Bold" FontSize="28"/><TextBlock x:Name="Subheading" Text="专辑、歌手与原始音频文件" Foreground="#9DB2B3" Margin="0,4,0,0"/></StackPanel>
@@ -31,8 +31,8 @@
     <TextBlock Text="完整 HTTPS WebDAV 地址" Margin="0,0,0,5"/><TextBox x:Name="Url" Text="https://app.koofr.net/dav/Koofr/Music/" Margin="0,0,0,14"/>
     <TextBlock Text="账号 / 邮箱" Margin="0,0,0,5"/><TextBox x:Name="User" Margin="0,0,0,14"/>
     <TextBlock Text="应用专用密码" Margin="0,0,0,5"/><PasswordBox x:Name="Password" Margin="0,0,0,14"/>
-    <TextBlock Text="密码仅加密保存在当前 Windows 账户。连接时若专用音乐目录不存在，会尝试创建。" Foreground="#9DB2B3" TextWrapping="Wrap" Margin="0,0,0,14"/>
-    <Button x:Name="Connect" Content="连接并保存" Background="#27686B" HorizontalAlignment="Left"/>
+    <TextBlock x:Name="CredentialHint" Text="密码仅加密保存在当前 Windows 账户；同地址同账号留空可复用。连接时若专用音乐目录不存在，会尝试创建。" Foreground="#9DB2B3" TextWrapping="Wrap" Margin="0,0,0,14"/>
+    <StackPanel Orientation="Horizontal"><Button x:Name="Connect" Content="连接并保存" Background="#27686B" HorizontalAlignment="Left"/><Button x:Name="ClearConnection" Content="清除本机连接" Margin="10,0,0,0" HorizontalAlignment="Left"/></StackPanel>
     <TextBlock Text="整理规则" FontWeight="Bold" FontSize="17" Margin="0,24,0,8"/><TextBlock Text="按专辑歌手 / 专辑分类；缺失标签保留待分类；上传原文件，不覆盖同名曲目，不修改本地文件。" TextWrapping="Wrap" Foreground="#9DB2B3"/>
    </StackPanel></ScrollViewer>
   </Grid></Border>

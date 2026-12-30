@@ -1,0 +1,3 @@
+# Android 登录保存测试
+生产密码仅由 Android Keystore AES/GCM 加密后写入应用私有 SharedPreferences；保留旧版 dav 文件与密钥别名，使用同步 commit。active（已验证）与 pending（用户明确提交但待验证）分别保存；网络失败保留 active。仅在服务器验证成功后提升 pending；手工编辑地址或账号不自动复用不匹配的旧密码。清除需要明确确认。
+隔离测试：分别复制 1.0.1 和 1.0.2 到测试工程，applicationId 都改成 com.xz1.musicvault.credentialtest，DavClient 的 OkHttp.Builder 加入 MockCredentials.java 的 addInterceptor(new MockCredentials())，默认 URL 改为 https://credential-ok.invalid/Music/ 。测试账号为合成 synthetic-user / synthetic-pass，断网由 offline.invalid 模拟；均禁止真实网络。旧测试版 Connect 保存，然后 kill/restart、覆盖安装测试新版并检查空白密码复用、变更账号/地址阻断、待验证保存和显式清除。MockCredentials.java 不进入生产 app/src。

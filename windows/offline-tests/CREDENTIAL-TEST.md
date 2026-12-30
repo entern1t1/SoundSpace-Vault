@@ -1,0 +1,3 @@
+# Windows 登录保存测试
+CredentialTest.cs：编译时入口为 CredentialTest.Main，和生产 Dav.cs / Meta.cs / Extras.cs / FlacExtras.cs / Organizer.cs / RemoteMeta.cs 一起编译。只接受新建路径名含 isolated-credential-test- 的独立目录；通过合成旧 XML、DPAPI 当前 Windows 用户加密、active/pending、留空复用、显式清除测试。13 项通过。
+MockCredentialUiTest.cs：仅在测试副本使用。复制生产 Windows 源码，将测试副本 Dav.cs 内 HttpClient(new HttpClientHandler{...}) 改成 HttpClient(new MockCredentialHandler())，并将测试副本 ProfileDirectory 改为 Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"isolated-ui-profile")。编译入口 MusicVault.MockCredentialUiTest，WPF Main.xaml 嵌入资源；测试不显示主窗，不读取真实配置。17 项实际 WPF 连接按钮、重启还原、留空、地址变化、断网 pending 和旧 active 保留检查通过。两个测试文件都不作为生产 EXE 编译输入。
