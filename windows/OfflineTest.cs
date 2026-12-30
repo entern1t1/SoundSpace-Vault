@@ -1,0 +1,26 @@
+using System;
+using System.IO;
+using System.Text; using System.Linq;
+using MusicVault;
+public static class Test{
+ static int checks;
+ static void Check(bool value,string name){if(!value){Console.WriteLine("Failed: "+name);throw new Exception("Failed: "+name);}checks++;Console.WriteLine("OK "+name);}
+ public static int Main(){
+  string dir=Path.Combine(Path.GetTempPath(),"MusicVault-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+  try{string f=Path.Combine(dir,"01.FLAC");byte[] block;using(var m=new MemoryStream())using(var b=new BinaryWriter(m)){byte[] vendor=Encoding.UTF8.GetBytes("synthetic metadata only");b.Write(vendor.Length);b.Write(vendor);string[] tags={"TITLE=Test Track","ARTIST=Guest","ALBUMARTIST=Primary Artist","ALBUM=Test Album","TRACKNUMBER=01"};b.Write(tags.Length);foreach(string tag in tags){byte[] bytes=Encoding.UTF8.GetBytes(tag);b.Write(bytes.Length);b.Write(bytes);}b.Flush();block=m.ToArray();}
+   using(var s=new FileStream(f,FileMode.CreateNew))using(var b=new BinaryWriter(s)){b.Write(Encoding.ASCII.GetBytes("fLaC"));b.Write((byte)0x84);b.Write((byte)(block.Length>>16));b.Write((byte)(block.Length>>8));b.Write((byte)block.Length);b.Write(block);}
+   Track t=Meta.Read(f);Check(t.Artist=="Primary Artist","album artist");Check(t.Album=="Test Album","album");Check(t.Title=="Test Track","title");Check(t.Number=="01","number");Check(t.FileName=="01.flac","filename");Check(t.Length==new FileInfo(f).Length,"file length");Check(Meta.Audio("example.FLAC"),"FLAC");Check(!Meta.Audio("example.epub"),"not book");Check(Meta.Safe("A/B:C","x")=="A_B_C","sanitization");Check(!Meta.ValidSegment(".."),"traversal");
+   using(var d=new Dav("https://example.invalid/dav/Koofr/Music","test","test")){var artist=d.Child(d.Root,"测试艺人",true);var album=d.Child(artist,"Test Album",true);var song=d.Child(album,"01.flac",false);Check(d.Inside(song),"audio child");Check(d.Same(d.Parent(album),artist),"parent");Check(d.Root.AbsoluteUri.EndsWith("/Music/"),"root");Check(!d.Inside(new Uri("https://example.invalid/dav/Koofr/Books/")),"book isolation");Check(!d.Inside(new Uri("https://example.invalid/dav/Koofr/Music/abc%2Fdef")),"encoded slash");Check(!d.Inside(new Uri("https://another.invalid/dav/Koofr/Music/")),"outside host");Check(!d.Inside(new Uri("https://example.invalid/dav/Koofr/Music/song.flac?x=1")),"query");try{d.Child(album,"../track.flac",false);throw new Exception("traversal accepted");}catch(ArgumentException){checks++;}}
+   try{Dav.RootUri("http://example.invalid/Music");throw new Exception("HTTP accepted");}catch(ArgumentException){checks++;}
+   string track=Path.Combine(dir,"01 - Sample - Test Performer.flac"); string lrc=Path.ChangeExtension(track,".lrc");string jpg=Path.Combine(dir,"cover.png");
+   byte[] payload={17,42,99,23,45,67,89};
+   using(var w=new BinaryWriter(File.Create(track))){w.Write(Encoding.ASCII.GetBytes("fLaC"));w.Write(new byte[]{128,0,0,34});w.Write(new byte[34]);w.Write(payload);}
+   File.WriteAllText(lrc,"[00:01.00]Synthetic test only",Encoding.UTF8);
+   using(var bmp=new System.Drawing.Bitmap(4,4)){bmp.Save(jpg,System.Drawing.Imaging.ImageFormat.Png);}
+   Track named=Meta.Read(track);Check(named.Artist=="Test Performer","filename artist");Check(named.LyricPath==lrc,"same-name lyrics");Check(named.CoverPath==jpg,"folder cover");Check(Extras.SideName(named,lrc).EndsWith(".lrc"),"sidecar filename");
+   string staged=FlacExtras.Prepare(named);Check(staged!=null,"staged FLAC");try{var edited=Meta.Flac(staged);Check(edited.ContainsKey("LYRICS"),"embedded lyrics");Check(edited.ContainsKey("__PICTURE"),"embedded cover");byte[] output=File.ReadAllBytes(staged);Check(output.Skip(output.Length-payload.Length).SequenceEqual(payload),"payload unchanged");Check(File.ReadAllBytes(track).Length==49,"original unchanged");}finally{if(staged!=null)File.Delete(staged);}
+   Check(Extras.NameParts("Title-Artist.mp3")[0]=="Artist","compact separator");Check(Extras.NameParts("Song.mp3")[0]=="","unclassified");Check(Organizer.Artist("01 - Sample - Test Performer.flac")=="Test Performer","cloud artist");Check(Organizer.Artist("Song-Artist.flac")=="Artist","compact song-artist");Check(Organizer.Unknown("未知歌手"),"unknown folder");Check(Extras.NameParts("Song - Jay-Z.flac")[0]=="Jay-Z","hyphenated artist");Check(Extras.NameParts("24 - Artist.flac")[1]=="24","numeric title");Check(Organizer.Artist("Song-Title-Artist.flac")==null,"ambiguous compact filename left alone");Check(Organizer.Artist("Song - Remix - Artist.flac")=="Artist","last spaced separator");Check(Organizer.Artist("Song - Artist_Guest.flac")=="Artist","primary artist");Check(Extras.ChooseArtist("Artist","Album title")=="Artist","filename artist authoritative");string translated=Path.Combine(dir,"01 - Sample - Test Performer.tlyric.lrc");File.WriteAllText(translated,"Synthetic translation");Extras.Find(named);Check(named.TranslatedLyricPath==translated,"translated lyrics match");Check(Extras.SideName(named,translated).EndsWith(".tlyric.lrc"),"translated sidecar name");
+   Console.WriteLine(checks+" synthetic metadata and safe WebDAV path tests passed");return 0;
+  }catch(Exception ex){Console.WriteLine(ex.GetType().FullName+" "+ex.Message);return 1;}finally{foreach(var f in Directory.GetFiles(dir))File.Delete(f);Directory.Delete(dir);}
+ }
+}
