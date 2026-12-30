@@ -1,8 +1,12 @@
 # 曲间云库
 
+> **手机版已合并**：自 [曲间 1.0.12](https://github.com/entern1t1/SoundSpace/releases/tag/v1.0.12) 起，Android 云库管理功能已合并到曲间播放器，使用同一 WebDAV 登录即可直接下载、导出、分类上传与管理云端音乐。新用户请安装曲间，不必单独安装手机版云库。
+>
+> 本仓库保留 Windows 独立客户端及 Android 历史源码与安装包。Windows 版本继续独立使用，不受合并影响。
+
 整理自己收藏的音乐，手机和电脑都能把本地音频上传到 WebDAV，再用曲间或其他支持 WebDAV 的播放器读取同一目录。
 
-- [Android 1.0.2](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.2-android)
+- [Android 1.0.2（历史版本，不再单独维护）](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.2-android)
 - [Windows 1.0.4](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.4-windows)
 - Android 8.0+ / Windows x64（.NET Framework 4.x 和 WPF）
 
@@ -31,7 +35,7 @@ Android 批量下载截图使用模拟 WebDAV 与静音 WAV 测试文件，不�
 
 ## 功能
 
-**Android**
+**Android（历史版本）**
 
 - 连接自己的 HTTPS WebDAV 音乐目录，浏览、下载原文件和删除单个云端文件。
 - 一键下载整个音乐根目录，按原文件名前缀编号全局排序（无编号排尾），保留原分类与文件名，并下载同目录对应的歌词、译文和封面。系统目录授权后串行流式保存；已有同名文件不覆盖，支持进度、取消和失败重试。
