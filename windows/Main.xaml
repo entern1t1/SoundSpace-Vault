@@ -11,7 +11,7 @@
  <Border Background="#232B30" CornerRadius="25" Padding="15"><DockPanel>
   <StackPanel DockPanel.Dock="Top"><TextBlock Text="◉  MUSIC VAULT" Foreground="#8BD3CB" FontSize="12" FontWeight="SemiBold"/><TextBlock Text="曲间云库" FontSize="26" FontWeight="Bold" Margin="0,8,0,28"/>
    <Button x:Name="NavCloud" Content="云端曲库" Margin="0,0,0,9" Background="#27686B"/><Button x:Name="NavImport" Content="导入队列" Margin="0,0,0,9"/><Button x:Name="NavSettings" Content="连接设置" Margin="0,0,0,9"/>
-  </StackPanel><StackPanel DockPanel.Dock="Bottom"><Button x:Name="About" Content="关于" Margin="0,0,0,12"/><TextBlock Text="私人音乐收藏" Foreground="#A5B2B6" TextWrapping="Wrap"/><TextBlock Text="WINDOWS · 1.0.5" Foreground="#71878B" FontSize="11" Margin="0,8,0,0"/></StackPanel><Grid/>
+  </StackPanel><StackPanel DockPanel.Dock="Bottom"><Button x:Name="About" Content="关于" Margin="0,0,0,12"/><TextBlock Text="私人音乐收藏" Foreground="#A5B2B6" TextWrapping="Wrap"/><TextBlock Text="WINDOWS · 1.0.6" Foreground="#71878B" FontSize="11" Margin="0,8,0,0"/></StackPanel><Grid/>
  </DockPanel></Border>
  <Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Margin="6,3,0,15"><TextBlock x:Name="Heading" Text="云端曲库" FontWeight="Bold" FontSize="28"/><TextBlock x:Name="Subheading" Text="专辑、歌手与原始音频文件" Foreground="#9DB2B3" Margin="0,4,0,0"/></StackPanel>

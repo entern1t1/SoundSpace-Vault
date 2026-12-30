@@ -9,7 +9,7 @@ class AboutTest{
    timer.Stop();Window about=null;
    try{
     about=ui.Window.OwnedWindows.Cast<Window>().Single(w=>w.Title=="关于曲间云库");about.UpdateLayout();
-    var all=All(about).ToArray();var text=all.OfType<TextBlock>().Select(x=>x.Text).ToArray();if(!text.Contains("Windows · 1.0.5")||!text.Contains("entern1t1")||!text.Contains(AboutPage.LicenseCode))throw new Exception("version/profile/license missing");
+    var all=All(about).ToArray();var text=all.OfType<TextBlock>().Select(x=>x.Text).ToArray();if(!text.Contains("Windows · 1.0.6")||!text.Contains("entern1t1")||!text.Contains(AboutPage.LicenseCode))throw new Exception("version/profile/license missing");
     var links=all.OfType<TextBlock>().SelectMany(t=>t.Inlines.OfType<Hyperlink>()).Select(l=>l.NavigateUri.AbsoluteUri).ToArray();if(links.Length!=3||!links.Contains(AboutPage.DeveloperUrl)||!links.Contains(AboutPage.ProjectUrl)||!links.Contains(AboutPage.UpdateUrl))throw new Exception("links wrong");
     var image=all.OfType<Ellipse>().Single();var brush=(ImageBrush)image.Fill;var bitmap=(BitmapSource)brush.ImageSource;if(bitmap.PixelWidth!=96||bitmap.PixelHeight!=96)throw new Exception("avatar wrong");
     var snap=new RenderTargetBitmap((int)about.ActualWidth,(int)about.ActualHeight,96,96,PixelFormats.Pbgra32);snap.Render(about);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(snap));using(var stream=File.Create(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"windows-about.png")))png.Save(stream);

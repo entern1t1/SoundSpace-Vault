@@ -27,7 +27,7 @@ class IconTest {
     using(Icon icon=Icon.FromHandle(handles[0])) using(Bitmap bitmap=icon.ToBitmap()){
      if(bitmap.Width!=size||bitmap.Height!=size)throw new Exception("Wrong PE size");
      var bg=bitmap.GetPixel(size/8,size/8);
-     if(bg.R!=242||bg.G!=238||bg.B!=229)throw new Exception("Wrong PE color at "+size+" "+bg);
+     if(bg.R!=255||bg.G!=255||bg.B!=255)throw new Exception("Wrong PE color at "+size+" "+bg);
      if(size==96)bitmap.Save(Path.Combine(root,"exe-icon-96.png"),ImageFormat.Png);
     }
    }finally{DestroyIcon(handles[0]);}
