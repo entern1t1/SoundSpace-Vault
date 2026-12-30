@@ -15,14 +15,14 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
- static final int PICK=71,SAVE=72;
+ static final int PICK=71,SAVE=72,DOWNLOAD_TREE=73;
  static final String DEFAULT_URL="https://app.koofr.net/dav/Koofr/Music/";
  final ExecutorService io=Executors.newSingleThreadExecutor();
  final List<MusicMeta.Track> queue=new ArrayList<>();
  List<DavClient.Item> rows=new ArrayList<>();
  DavClient dav;HttpUrl current;DavClient.Item pendingDownload;String problem="",log="",query="";
  int tab=0;boolean busy=false,dark;int paper,surface,card,ink,muted,accent,blue;
- LinearLayout root,header,body,navigation;TextView status;ProgressBar progress;
+ LinearLayout root,header,body,navigation;TextView status;ProgressBar progress; TextView batchStatus;ProgressBar batchProgress;BatchEngine.Control bulkControl;BatchPlan scanned,retryPlan;Uri retryTree;int batchDone=0,batchTotal=0;long lastProgress=0;
  interface Work<T>{T run() throws Exception;}
  interface Done<T>{void done(T value);}
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -55,8 +55,18 @@ public class MainActivity extends Activity {
  void render(){
   root=col();root.setBackground(bg(paper,0));root.setPadding(dp(16),dp(10),dp(16),dp(8));
   header=row();LinearLayout title=col();title.addView(text("MUSIC VAULT",11,accent));title.addView(bold(tab==0?"曲间云库":tab==1?"导入队列":"设置",29,ink));header.addView(title,weight());if(tab==0&&dav!=null)header.addView(pill("刷新",surface,accent,this::reload));root.addView(header,-1,dp(68));
-  if(busy||!problem.isEmpty()){LinearLayout m=panel();m.addView(text(busy?log:problem,13,busy?muted:0xffdd6556));if(busy){ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);p.setIndeterminate(true);m.addView(p,-1,dp(5));}addPanel(root,m);}
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);
+  batchStatus=null;batchProgress=null;
+  if(busy||!problem.isEmpty()){
+   LinearLayout m=panel();
+   if(busy&&bulkControl!=null){
+    batchStatus=text(log,13,muted);batchStatus.setMaxLines(3);m.addView(batchStatus);
+    batchProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);batchProgress.setMax(Math.max(1,batchTotal));batchProgress.setIndeterminate(batchTotal==0);batchProgress.setProgress(batchDone);m.addView(batchProgress,-1,dp(6));
+    TextView cancel=bold("取消下载任务",14,accent);cancel.setGravity(Gravity.CENTER);cancel.setPadding(dp(10),dp(9),dp(10),dp(9));cancel.setBackground(bg(surface,20));cancel.setOnClickListener(v->cancelBulk());LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(42));cp.topMargin=dp(8);m.addView(cancel,cp);
+   }else{
+    m.addView(text(busy?log:problem,13,busy?muted:0xffdd6556));if(busy){ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);p.setIndeterminate(true);m.addView(p,-1,dp(5));}
+   }
+   addPanel(root,m);
+  }  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);
   body=col();body.setPadding(0,0,0,dp(10));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   if(tab==0)cloud();else if(tab==1)imports();else settings();
   navigation=row();navigation.setPadding(dp(4),dp(4),dp(4),dp(4));navigation.setBackground(bg(card,36));String[] names={"云库","导入","设置"};for(int i=0;i<3;i++){final int n=i;TextView v=pill(names[i],i==tab?blue:card,i==tab?0xfff8ffff:muted,()->switchTab(n));navigation.addView(v,new LinearLayout.LayoutParams(0,dp(48),1));}
@@ -67,7 +77,7 @@ public class MainActivity extends Activity {
  String path(){if(dav==null||current==null)return "";List<String> base=dav.ROOT.pathSegments(),now=current.pathSegments();ArrayList<String> parts=new ArrayList<>();for(int i=base.size()-1;i<now.size();i++)if(!now.get(i).isEmpty())parts.add(now.get(i));return parts.isEmpty()?"音乐库":String.join(" / ",parts);}
  void cloud(){
   if(dav==null){LinearLayout hero=section("你的私人音乐收藏");subtitle(hero,"连接 WebDAV 后，上传的歌曲会按专辑歌手 / 专辑自动整理。鼠音直接读取同一目录。");hero.addView(pill("连接云端",blue,0xffffffff,()->switchTab(2)));addPanel(body,hero);return;}
-  LinearLayout crumb=section(path());int folders=0,tracks=0;for(DavClient.Item i:rows){if(i.folder)folders++;else tracks++;}subtitle(crumb,folders+" 个目录 · "+tracks+" 首歌曲 · 当前目录");if(current!=null&&!dav.samePath(current,dav.ROOT))crumb.addView(pill("‹ 上一级",surface,accent,()->openDirectory(dav.parent(current))));addPanel(body,crumb);
+  LinearLayout crumb=section(path());int folders=0,tracks=0;for(DavClient.Item i:rows){if(i.folder)folders++;else tracks++;}subtitle(crumb,folders+" 个目录 · "+tracks+" 首歌曲 · 当前目录");if(current!=null&&!dav.samePath(current,dav.ROOT))crumb.addView(pill("‹ 上一级",surface,accent,()->openDirectory(dav.parent(current))));addPanel(body,crumb);LinearLayout bulk=section("整库下载");subtitle(bulk,"按原文件名的数字编号全局排序，保存全部歌曲及对应歌词、译文和封面，不转码。");bulk.addView(pill("一键下载全部歌曲",blue,0xffffffff,this::scanDownload));if(retryPlan!=null&&!retryPlan.files.isEmpty())bulk.addView(pill("重试未完成 "+retryPlan.files.size()+" 个文件",surface,accent,this::retryDownload));addPanel(body,bulk);
   if(rows.isEmpty()){LinearLayout empty=section("这里还没有音乐");subtitle(empty,"导入本地音乐，由曲间云库创建歌手和专辑目录。");empty.addView(pill("导入歌曲",blue,0xffffffff,this::pick));addPanel(body,empty);return;}
   for(DavClient.Item i:rows){LinearLayout item=panel();LinearLayout r=row();TextView symbol=bold(i.folder?"▤":"♪",23,accent);symbol.setGravity(Gravity.CENTER);symbol.setBackground(bg(surface,15));r.addView(symbol,dp(45),dp(45));LinearLayout meta=col();meta.setPadding(dp(12),0,dp(6),0);TextView name=bold(i.name,15,ink);name.setMaxLines(2);meta.addView(name);meta.addView(text(i.folder?"专辑或歌手目录":"音频文件",12,muted));r.addView(meta,weight());r.addView(text(i.folder?"›":"⋯",22,muted));item.addView(r);item.setOnClickListener(v->{if(!busy){if(i.folder)openDirectory(i.url);else fileMenu(i);}});item.setOnLongClickListener(v->{if(!busy&&!i.folder)fileMenu(i);return true;});addPanel(body,item);}
  }
@@ -86,17 +96,70 @@ public class MainActivity extends Activity {
   l.addView(pill("连接并保存",blue,0xffffffff,()->{
    draftUrl=url.getText().toString().trim();draftUser=user.getText().toString().trim();String pw=password.getText().toString();if(draftUser.isEmpty()||pw.isEmpty()){toast("请填写账号和应用专用密码");return;}
    final DavClient candidate;try{candidate=new DavClient(draftUrl,draftUser,pw);}catch(Exception e){toast(error(e));return;}
-   job("正在测试 WebDAV 连接…",()->{candidate.connect(true);List<DavClient.Item> list=candidate.list(candidate.ROOT);CredentialsStore.save(this,candidate.ROOT.toString(),draftUser,pw);return list;},items->{dav=candidate;current=candidate.ROOT;rows=items;draftUrl="";draftUser="";tab=0;toast("曲库连接成功");});
+   job("正在测试 WebDAV 连接…",()->{candidate.connect(true);List<DavClient.Item> list=candidate.list(candidate.ROOT);CredentialsStore.save(this,candidate.ROOT.toString(),draftUser,pw);return list;},items->{if(dav==null||!dav.ROOT.equals(candidate.ROOT)){retryPlan=null;retryTree=null;scanned=null;}dav=candidate;current=candidate.ROOT;rows=items;draftUrl="";draftUser="";tab=0;toast("曲库连接成功");});
   }));if(dav!=null)subtitle(l,"当前目录："+dav.ROOT.toString());addPanel(body,l);
-  LinearLayout about=section("文件规则");subtitle(about,"保留原始音质、扩展名和内嵌标签；识别专辑歌手与专辑并建立目录。找不到标签时使用待分类路径。上传前可修改分类和文件名，不覆盖同名文件。");subtitle(about,"曲间云库 1.0.0 · 配合鼠音使用");addPanel(body,about);
+  LinearLayout about=section("文件规则");subtitle(about,"保留原始音质、扩展名和内嵌标签；识别专辑歌手与专辑并建立目录。找不到标签时使用待分类路径。上传前可修改分类和文件名，不覆盖同名文件。");subtitle(about,"曲间云库 1.0.1 · 一键整库下载");addPanel(body,about);
  }
  void pick(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("audio/*");intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);try{startActivityForResult(intent,PICK);}catch(Exception e){toast("无法打开文件选择器");}}
- @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(result!=RESULT_OK||data==null)return;
+ @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(result!=RESULT_OK||data==null){if(code==DOWNLOAD_TREE)scanned=null;return;}
+  if(code==DOWNLOAD_TREE){Uri tree=data.getData();BatchPlan plan=scanned;scanned=null;if(tree==null||plan==null||dav==null)return;try{int flags=data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);getContentResolver().takePersistableUriPermission(tree,flags);}catch(Exception ignored){}confirmDestination(plan,tree);return;}
   if(code==PICK){ArrayList<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());if(uris.isEmpty())return;tab=1;for(Uri u:uris){try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
    job("正在读取歌曲标签…",()->{ArrayList<MusicMeta.Track> values=new ArrayList<>();int bad=0;HashSet<Uri> seen=new HashSet<>();for(MusicMeta.Track t:queue)seen.add(t.uri);for(Uri u:uris){if(!seen.add(u))continue;try{values.add(MusicMeta.read(this,u));}catch(Exception e){bad++;}}return new ImportResult(values,bad);},r->{queue.addAll(r.tracks);if(r.skipped>0)problem=r.skipped+" 个文件无法识别或超限，已跳过。";});
   }else if(code==SAVE&&pendingDownload!=null&&data.getData()!=null){Uri destination=data.getData();DavClient.Item item=pendingDownload;pendingDownload=null;DavClient client=dav;job("正在下载原始音频…",()->{try(OutputStream out=getContentResolver().openOutputStream(destination,"w")){if(out==null)throw new IOException("无法写入所选位置");client.download(item,out);}return true;},unused->toast("原始文件已保存"));}
  }
- static class ImportResult{final List<MusicMeta.Track> tracks;final int skipped;ImportResult(List<MusicMeta.Track> t,int n){tracks=t;skipped=n;}}
+ static String size(long bytes){if(bytes<0)return "未知";if(bytes<1024)return bytes+" B";double b=bytes;String[] units={"B","KiB","MiB","GiB","TiB"};int i=0;while(b>=1024&&i<units.length-1){b/=1024;i++;}return String.format(Locale.ROOT,"%.1f %s",b,units[i]);}
+ String summary(BatchPlan plan){return plan.songs+" 首歌曲 · "+(plan.files.size()-plan.songs)+" 个歌词/封面等附件 · "+plan.files.size()+" 个文件\n预计空间："+size(plan.knownBytes)+(plan.unknown>0?" + "+plan.unknown+" 个未知大小文件":"");}
+ void cancelBulk(){BatchEngine.Control c=bulkControl;if(c==null)return;c.cancel();log="正在安全取消…";if(batchStatus!=null)batchStatus.setText(log);}
+ void batchUpdate(BatchEngine.Control ctl,String message,int done,int total){
+  if(ctl!=bulkControl||isFinishing()||isDestroyed())return;
+  if(!ctl.cancelled())log=message;batchDone=done;batchTotal=total;
+  if(batchStatus!=null)batchStatus.setText(log);
+  if(batchProgress!=null){batchProgress.setIndeterminate(total<=0);if(total>0){batchProgress.setMax(total);batchProgress.setProgress(done);}}
+ }
+ void finishBulk(BatchEngine.Control ctl){if(ctl!=bulkControl)return;busy=false;bulkControl=null;log="";batchDone=batchTotal=0;}
+ void scanDownload(){
+  if(dav==null){toast("请先连接云端");switchTab(2);return;}if(busy)return;
+  final DavClient client=dav;final BatchEngine.Control ctl=new BatchEngine.Control();bulkControl=ctl;busy=true;log="正在扫描当前连接的整个音乐库…";problem="";batchDone=batchTotal=0;lastProgress=0;render();
+  io.execute(()->{
+   try{BatchPlan plan=client.scanAll(ctl,(dirs,songs,files)->runOnUiThread(()->batchUpdate(ctl,"扫描曲库中：已检查 "+dirs+" 个目录，找到 "+songs+" 首歌曲",0,0)));
+    runOnUiThread(()->{if(isFinishing()||isDestroyed()||ctl!=bulkControl)return;finishBulk(ctl);render();if(ctl.cancelled()){toast("已取消扫描");return;}if(plan.songs==0){toast("云端曲库暂无歌曲");return;}new AlertDialog.Builder(this).setTitle("下载整个音乐库？").setMessage(summary(plan)+"\n\n按原文件名编号跨目录排序；无编号排在最后。保留分类与原名，同名本地文件不覆盖。\n请选择手机保存文件夹。").setNegativeButton("取消",null).setPositiveButton("选择文件夹",(d,w)->chooseTree(plan)).show();});
+   }catch(Exception e){runOnUiThread(()->{if(isFinishing()||isDestroyed()||ctl!=bulkControl)return;finishBulk(ctl);if(!ctl.cancelled())problem="扫描失败："+error(e)+"；可重新扫描。";render();if(ctl.cancelled())toast("已取消扫描");});}
+  });
+ }
+ void chooseTree(BatchPlan plan){
+  scanned=plan;Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+  try{startActivityForResult(intent,DOWNLOAD_TREE);}catch(Exception e){scanned=null;toast("无法打开系统文件夹选择器");}
+ }
+ void confirmDestination(BatchPlan plan,Uri tree){
+  // Root-space lookup can be unavailable for some providers; avoid blocking the UI.
+  job("正在检查所选文件夹…",()->{new SafTarget(getContentResolver(),tree);return SafTarget.available(getContentResolver(),tree);},available->{
+   String remaining=available>=0?size(available):"存储提供方未报告可用空间";
+   String warning=available>=0&&available<plan.knownBytes?"\n注意：目标可用空间少于整个曲库估算大小。已有同名文件会跳过；空间不足的失败项可重试。":"";
+   new AlertDialog.Builder(this).setTitle("开始下载？").setMessage(summary(plan)+"\n目标："+SafTarget.folderName(tree)+"\n可用空间："+remaining+warning+"\n\n建议使用手机内部存储；请保持应用运行，可随时取消。").setNegativeButton("取消",null).setPositiveButton("开始下载",(d,w)->executeDownload(plan,tree)).show();
+  });
+ }
+ void retryDownload(){
+  if(retryPlan==null||retryPlan.files.isEmpty())return;BatchPlan plan=retryPlan;Uri tree=retryTree;
+  if(tree==null){chooseTree(plan);return;}
+  new AlertDialog.Builder(this).setTitle("重试未完成的文件").setMessage(summary(plan)+"\n可在原文件夹重试，也可以重新选择其他文件夹。").setNegativeButton("取消",null).setNeutralButton("选择其他文件夹",(d,w)->chooseTree(plan)).setPositiveButton("原文件夹重试",(d,w)->confirmDestination(plan,tree)).show();
+ }
+ void executeDownload(BatchPlan plan,Uri tree){
+  if(busy||dav==null)return;final DavClient client=dav;final BatchEngine.Control ctl=new BatchEngine.Control();bulkControl=ctl;busy=true;problem="";log="正在准备下载…";batchDone=0;batchTotal=plan.files.size();lastProgress=0;render();
+  io.execute(()->{
+   try{SafTarget target=new SafTarget(getContentResolver(),tree);
+    BatchEngine.Result r=BatchEngine.run(plan,client::downloadBatch,target,ctl,(done,total,bytes,entry,stage)->{
+     long now=android.os.SystemClock.elapsedRealtime();if(done<total&&now-lastProgress<180&&!stage.equals("失败，可重试"))return;lastProgress=now;
+     String text=stage+" · "+done+"/"+total+" 个文件 · 本次写入 "+size(bytes)+"\n"+entry.path;
+     runOnUiThread(()->batchUpdate(ctl,text,done,total));
+    });
+    runOnUiThread(()->{if(isFinishing()||isDestroyed()||ctl!=bulkControl)return;finishBulk(ctl);retryPlan=r.retry.isEmpty()?null:BatchPlan.retry(r.retry);retryTree=retryPlan==null?null:tree;
+     String s=(r.cancelled?"已取消":"整库下载完成")+"：保存 "+r.saved+" · 跳过 "+r.skipped+" · 失败 "+r.failed+(retryPlan!=null?" · 待重试 "+retryPlan.files.size():"");
+     problem=retryPlan!=null?s+"。失败内容可点“重试未完成”。":"";render();
+     String detailed=s+(r.errors.isEmpty()?"":"\n\n"+String.join("\n",r.errors));new AlertDialog.Builder(this).setTitle(r.cancelled?"下载已取消":"下载结果").setMessage(detailed).setPositiveButton("完成",null).show();
+    });
+   }catch(Exception e){runOnUiThread(()->{if(isFinishing()||isDestroyed()||ctl!=bulkControl)return;finishBulk(ctl);retryPlan=plan;retryTree=tree;problem="无法完成下载："+error(e)+"；可以重试。";render();});}
+  });
+ } static class ImportResult{final List<MusicMeta.Track> tracks;final int skipped;ImportResult(List<MusicMeta.Track> t,int n){tracks=t;skipped=n;}}
  void imports(){
   LinearLayout summary=section(queue.size()+" 首待管理歌曲");int pending=0;for(MusicMeta.Track t:queue)if(!t.status.equals("已上传"))pending++;subtitle(summary,"预览分类后再上传；本地文件不会被修改或删除。");LinearLayout actions=row();actions.addView(pill("选择歌曲",surface,accent,this::pick),new LinearLayout.LayoutParams(0,dp(46),1));LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,dp(46),1);right.leftMargin=dp(8);actions.addView(pill("上传 "+pending+" 首",blue,0xffffffff,this::confirmUpload),right);summary.addView(actions);if(!queue.isEmpty())summary.addView(pill("清除已上传记录",card,muted,()->{queue.removeIf(t->t.status.equals("已上传"));render();}));addPanel(body,summary);
   if(queue.isEmpty()){LinearLayout empty=section("从本地导入");subtitle(empty,"支持 MP3、FLAC、M4A、WAV、OGG、OPUS 等；可一次选择多首。");addPanel(body,empty);return;}
@@ -126,6 +189,6 @@ public class MainActivity extends Activity {
   return new UploadResult(good,failed,refreshed);
  },result->{if(result.rows!=null){current=client.ROOT;rows=result.rows;}String msg="成功 "+result.good+" 首 · 失败 "+result.failed+" 首";if(result.failed>0)problem=msg+"，失败项可编辑后重试。";toast(msg);});}
  static class UploadResult{final int good,failed;final List<DavClient.Item> rows;UploadResult(int g,int f,List<DavClient.Item> r){good=g;failed=f;rows=r;}}
- @Override public void onBackPressed(){if(busy){toast("操作进行中，请稍候");return;}if(tab!=0){switchTab(0);return;}if(dav!=null&&current!=null&&!dav.samePath(current,dav.ROOT)){openDirectory(dav.parent(current));return;}super.onBackPressed();}
- @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
+ @Override public void onBackPressed(){if(busy){if(bulkControl!=null)new AlertDialog.Builder(this).setTitle("取消下载任务？").setMessage("已完成文件会保留，未完成文件可重试。").setNegativeButton("继续下载",null).setPositiveButton("取消任务",(d,w)->cancelBulk()).show();else toast("操作进行中，请稍候");return;}if(tab!=0){switchTab(0);return;}if(dav!=null&&current!=null&&!dav.samePath(current,dav.ROOT)){openDirectory(dav.parent(current));return;}super.onBackPressed();}
+ @Override protected void onDestroy(){if(bulkControl!=null)bulkControl.cancel();io.shutdown();super.onDestroy();}
 }

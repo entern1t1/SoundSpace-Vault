@@ -2,7 +2,7 @@
 
 整理自己收藏的音乐，手机和电脑都能把本地音频上传到 WebDAV，再用曲间或其他支持 WebDAV 的播放器读取同一目录。
 
-- [Android 1.0.0](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.0-android)
+- [Android 1.0.1](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.1-android)
 - [Windows 1.0.3](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.3-windows)
 - Android 8.0+ / Windows x64（.NET Framework 4.x 和 WPF）
 
@@ -14,6 +14,11 @@
 | --- | --- |
 | <img src="docs/queue.png" width="280" alt="Android 导入队列" /> | <img src="docs/settings.png" width="280" alt="Android 连接设置" /> |
 
+| 全库下载确认 | 下载结果 |
+| --- | --- |
+| <img src="docs/v101-bulk-summary.png" width="280" alt="选择全部歌曲" /> | <img src="docs/v101-bulk-result.png" width="280" alt="下载结果" /> |
+
+Android 批量下载截图使用模拟 WebDAV 与静音 WAV 测试文件，不含真实曲库数据。
 **Windows 导入队列**
 
 ![Windows 导入队列](docs/windows-queue.png)
@@ -23,6 +28,7 @@
 **Android**
 
 - 连接自己的 HTTPS WebDAV 音乐目录，浏览、下载原文件和删除单个云端文件。
+- 一键下载整个音乐根目录，按原文件名前缀编号全局排序（无编号排尾），保留原分类与文件名，并下载同目录对应的歌词、译文和封面。系统目录授权后串行流式保存；已有同名文件不覆盖，支持进度、取消和失败重试。
 - 从手机选择多首音乐，读取音频标签，按专辑歌手/专辑生成归档建议。
 - 上传前编辑曲目分类和文件名，预览队列、移除项目；自动创建缺失目录，不覆盖同名文件。
 - 支持常见 MP3、FLAC、M4A、WAV、OGG、OPUS 等音频文件，原音频不转码。
@@ -41,7 +47,8 @@
 2. Android 打开「连接云端」；Windows 打开「连接设置」，输入音乐目录和账号。
 3. 在导入队列选择歌曲或文件夹，检查歌手与专辑。标签缺失或识别有误时，先修改建议再上传。
 4. Windows 可选择「关联歌词/封面」或「补传附件」，上传前检查文件名对应关系。
-5. 用曲间连接相同目录并同步即可播放。
+5. 手机版在云端曲库点「一键下载全部歌曲」，确认扫描结果，再授权本地文件夹并开始。下载保留上传序号及目录；同名文件跳过，不覆盖。任务期间保持应用打开。
+6. 用曲间连接相同目录并同步即可播放，或导入已下载的本地音乐文件夹。
 
 应用本身不提供音乐下载源。云端删除不会删除本地原文件，但可能无法在服务端恢复。Android 端单文件上传上限为 512 MiB。批量任务中失败项可以重试。
 
