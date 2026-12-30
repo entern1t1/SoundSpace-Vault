@@ -7,7 +7,7 @@
 整理自己收藏的音乐，手机和电脑都能把本地音频上传到 WebDAV，再用曲间或其他支持 WebDAV 的播放器读取同一目录。
 
 - [Android 1.0.2（历史版本，不再单独维护）](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.2-android)
-- [Windows 1.0.4](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.4-windows)
+- [Windows 1.0.5](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.5-windows)
 - Android 8.0+ / Windows x64（.NET Framework 4.x 和 WPF）
 
 ## 记住 WebDAV 登录
@@ -29,6 +29,14 @@
 | <img src="docs/v101-bulk-summary.png" width="280" alt="选择全部歌曲" /> | <img src="docs/v101-bulk-result.png" width="280" alt="下载结果" /> |
 
 Android 批量下载截图使用模拟 WebDAV 与静音 WAV 测试文件，不含真实曲库数据。
+### Windows 1.0.5 新图标与关于
+
+<img src="docs/v105-windows-icon.png" width="96" alt="新版图标" />
+
+关于页展示开发者 GitHub 头像、版本、项目和更新入口、许可说明。点击链接使用默认浏览器，不会在后台联网。
+
+![关于（示例环境）](docs/v105-windows-about.png)
+
 **Windows 导入队列**
 
 ![Windows 导入队列](docs/windows-queue.png)
@@ -65,7 +73,7 @@ Android 批量下载截图使用模拟 WebDAV 与静音 WAV 测试文件，不�
 ## 构建
 
 Android：JDK 17 / SDK 35 / Gradle 8.9，运行 `gradle :app:assembleDebug`。
-Windows：源码在 `windows/`，使用 .NET Framework 4.x C# 编译器及 WPF、System.Net.Http、System.Xml.Linq、System.Security、Windows Forms、System.Drawing 等程序集。
+Windows：源码在 `windows/`（构建时包含 AboutPage.cs，并将 MusicVault.ico、developer_avatar.jpg 作为同名内嵌资源），使用 .NET Framework 4.x C# 编译器及 WPF、System.Net.Http、System.Xml.Linq、System.Security、Windows Forms、System.Drawing 等程序集。
 
 ## 使用许可
 

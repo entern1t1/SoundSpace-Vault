@@ -26,7 +26,8 @@ namespace MusicVault{
   void SetStatus(string s){Txt("Status").Text=s;}
   public AppUI(bool smoke){
    using(var x=typeof(AppUI).Assembly.GetManifestResourceStream("Main.xaml"))w=(Window)XamlReader.Load(x);
-   Button("NavCloud",()=>Page(0));Button("NavImport",()=>Page(1));Button("NavSettings",()=>Page(2));
+   using(var icon=typeof(AppUI).Assembly.GetManifestResourceStream("MusicVault.ico")){var decoder=new IconBitmapDecoder(icon,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);w.Icon=decoder.Frames.OrderBy(f=>Math.Abs(f.PixelWidth-32)).First();}
+   Button("NavCloud",()=>Page(0));Button("NavImport",()=>Page(1));Button("NavSettings",()=>Page(2));Button("About",()=>AboutPage.Show(w));
    Button("Up",()=>{if(dav!=null)Load(dav.Parent(current));});Button("Refresh",()=>{if(dav!=null)Load(current);else Page(2);});
    Button("Connect",Connect);Button("ClearConnection",ClearConnection);Button("PickFiles",PickFiles);Button("PickFolder",PickFolder);Button("EditTrack",Edit);Button("AttachExtras",AttachExtras);Button("ExtrasOnly",ExtrasOnly);
    Button("RemoveTrack",()=>{var t=Queue.SelectedItem as Track;if(t!=null){tracks.Remove(t);UpdateQueue();}});
