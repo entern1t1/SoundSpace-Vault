@@ -50,6 +50,6 @@
 Android：JDK 17 / SDK 35 / Gradle 8.9，运行 `gradle :app:assembleDebug`。
 Windows：源码在 `windows/`，使用 .NET Framework 4.x C# 编译器及 WPF、System.Net.Http、System.Xml.Linq、System.Security、Windows Forms、System.Drawing 等程序集。
 
-## 源码说明
+## 使用许可
 
-仓库内无私人云盘账号、真实书籍或音乐及签名私钥。源码公开供查看，暂未另外指定代码再分发许可证，第三方依赖遵循各自许可。
+本项目自产源码和发布的软件采用 [PolyForm Noncommercial 1.0.0](LICENSE) 许可证。个人学习、研究、爱好和其他非商业用途，可免费使用、修改、分享与再分发；再分发时依许可证保留原有版权和许可声明。商业用途须另行取得授权。第三方组件仍按各自许可证使用。具体条款以 LICENSE 为准。
