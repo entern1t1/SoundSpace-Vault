@@ -1,24 +1,55 @@
-# 曲间云库 · SoundSpace-Vault
+# 曲间云库
 
-Android 和 Windows 云端音乐库管理器，支持歌手/专辑分类、元数据识别、原质量上传，以及歌词与封面管理。
+整理自己收藏的音乐，手机和电脑都能把本地音频上传到 WebDAV，再用曲间或其他支持 WebDAV 的播放器读取同一目录。
 
-## 下载与安装
+- [Android 1.0.0](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.0-android)
+- [Windows 1.0.3](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.3-windows)
+- Android 8.0+ / Windows x64（.NET Framework 4.x 和 WPF）
 
-从本仓库的 [Releases](../../releases) 下载 APK 或 Windows EXE。这是面向旧设备的测试构建，并非应用商店正式发布；实际兼容性可能因系统版本而异。
+## 界面
 
-Android 8.0+；Windows 版 1.0.3 支持 .NET Framework/WPF，使用自己的 Koofr WebDAV 账户。
+以下为发布版实际运行截图。Android 使用测试环境；Windows 导入队列使用示例曲目，未填入实际账户信息。
 
-## 隐私与安全
+| Android 导入队列 | Android 连接设置 |
+| --- | --- |
+| <img src="docs/queue.png" width="280" alt="Android 导入队列" /> | <img src="docs/settings.png" width="280" alt="Android 连接设置" /> |
 
-发布内容不含个人云盘账号、密码、签名私钥、个人书籍或音乐。联网功能仅在你提供账户后使用你的云库。请仅访问有权访问的内容。
+**Windows 导入队列**
 
-## 编译 Android 版
+![Windows 导入队列](docs/windows-queue.png)
 
-使用 Android Studio，JDK 17、Android SDK 35 和 Gradle 8.9，打开根目录后执行 `gradle :app:assembleDebug`。首次构建需下载依赖；不附私人签名密钥，自行构建的签名可能与 Releases 不同。
+## 功能
 
-Windows 源码位于 `windows/`；使用 .NET Framework 4.x C# 编译器及 WPF、System.Net.Http、System.Xml.Linq、System.Security、Windows Forms、System.Drawing 组件。
+**Android**
 
-## 许可证
+- 连接自己的 HTTPS WebDAV 音乐目录，浏览、下载原文件和删除单个云端文件。
+- 从手机选择多首音乐，读取音频标签，按专辑歌手/专辑生成归档建议。
+- 上传前编辑曲目分类和文件名，预览队列、移除项目；自动创建缺失目录，不覆盖同名文件。
+- 支持常见 MP3、FLAC、M4A、WAV、OGG、OPUS 等音频文件，原音频不转码。
 
-本项目公开供用户体验和查看源码；暂未指定额外的代码再分发许可证。第三方依赖遵循各自授权。
+**Windows**
 
+- 导入单曲或整个本地文件夹，按标签或「歌名 - 歌手」文件名整理。
+- 匹配同名原文歌词、翻译歌词及封面；可以手动关联与补传附件。
+- FLAC 支持复制式元数据嵌入，不修改原始音频数据；原文件保留。
+- 预览分类，批量上传待处理曲目；原始音频上传时不转码，也不覆盖已有同名文件。
+- 云端浏览、下载和删除；连接信息使用 Windows DPAPI 加密保存。
+
+## 用法
+
+1. 准备自己的 WebDAV 音乐目录，例如 `https://app.koofr.net/dav/Koofr/Music/`，在服务商页面生成应用专用密码。
+2. Android 打开「连接云端」；Windows 打开「连接设置」，输入音乐目录和账号。
+3. 在导入队列选择歌曲或文件夹，检查歌手与专辑。标签缺失或识别有误时，先修改建议再上传。
+4. Windows 可选择「关联歌词/封面」或「补传附件」，上传前检查文件名对应关系。
+5. 用曲间连接相同目录并同步即可播放。
+
+应用本身不提供音乐下载源。云端删除不会删除本地原文件，但可能无法在服务端恢复。Android 端单文件上传上限为 512 MiB。批量任务中失败项可以重试。
+
+## 构建
+
+Android：JDK 17 / SDK 35 / Gradle 8.9，运行 `gradle :app:assembleDebug`。
+Windows：源码在 `windows/`，使用 .NET Framework 4.x C# 编译器及 WPF、System.Net.Http、System.Xml.Linq、System.Security、Windows Forms、System.Drawing 等程序集。
+
+## 源码说明
+
+仓库内无私人云盘账号、真实书籍或音乐及签名私钥。源码公开供查看，暂未另外指定代码再分发许可证，第三方依赖遵循各自许可。
