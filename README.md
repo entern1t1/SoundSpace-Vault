@@ -4,7 +4,7 @@
 >
 > 本仓库保留 Windows 独立客户端及 Android 历史源码与安装包。Windows 版本继续独立使用，不受合并影响。
 
-整理自己收藏的音乐，手机和电脑都能把本地音频上传到 WebDAV，再用曲间或其他支持 WebDAV 的播放器读取同一目录。
+曲间云库是为 Sony Xperia XZ1 等老款 Android 手机和小屏设备上的曲间播放器配套制作的音乐管理工具。Windows 客户端用于在电脑整理收藏、将本地音频上传到 WebDAV，再由曲间或其他支持 WebDAV 的播放器读取同一目录；原 Android 客户端以 XZ1 为重点适配目标，其功能现已合并至曲间。
 
 - [Android 1.0.2（历史版本，不再单独维护）](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.2-android)
 - [Windows 1.0.6](https://github.com/entern1t1/SoundSpace-Vault/releases/tag/v1.0.6-windows)
